@@ -31,6 +31,9 @@ with tarfile.open(bundle_name, "w:gz") as tar:
     if os.path.exists("server/vapid_keys.json"):
         tar.add("server/vapid_keys.json", arcname="server/vapid_keys.json")
         print("  Added server/vapid_keys.json")
+    if "--apk" in sys.argv and os.path.exists("AlIbdae_School.apk"):
+        tar.add("AlIbdae_School.apk", arcname="AlIbdae_School.apk")
+        print("  Added AlIbdae_School.apk")
     if os.path.exists("school_mobile_v2"):
         tar.add("school_mobile_v2", arcname="school_mobile_v2", filter=exclude_git)
         print("  Added school_mobile_v2/")
@@ -68,6 +71,7 @@ if [ -d "/root/School_Mobile/school_mobile_v2" ]; then
     chown -R odoo19:odoo19 /opt/odoo19/odoo/addons/school_mobile_v2/
     su - odoo19 -s /bin/bash -c "/opt/odoo19/venv/bin/python3 /opt/odoo19/odoo/odoo-bin -c /etc/odoo19.conf -u school_mobile_v2 -d alibdaealamia --stop-after-init" || true
     systemctl restart odoo19.service || true
+    su - postgres -c "psql -d alibdaealamia -c 'INSERT INTO school_announcement_level_rel (announcement_id, level_id) SELECT id, level_id FROM school_announcement WHERE level_id IS NOT NULL ON CONFLICT DO NOTHING;'" || true
 fi
 
 echo "=== 3. Verifying .env configuration ==="
@@ -76,7 +80,8 @@ ODOO_URL=http://68.183.19.16:8069
 ODOO_DB=alibdaealamia
 ODOO_ADMIN_USER=othmanbakkali@gmail.com
 ODOO_ADMIN_PASS=Admin@2026
-VITE_ODOO_URL=https://adminschool.alibdaealamia.ma
+VITE_API_URL=https://scolarite.alibdaealamia.ma
+VITE_ODOO_URL=https://scolarite.alibdaealamia.ma
 VITE_ODOO_DB=alibdaealamia
 EOF
 

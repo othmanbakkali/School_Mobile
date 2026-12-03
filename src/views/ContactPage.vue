@@ -357,15 +357,58 @@ const cleanPhoneNumber = (phone: string): string => {
   return phone.replace(/[^\d+]/g, '');
 };
 
+const openUrlSafely = (url: string) => {
+  if (!url) return;
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      if (document.body.contains(a)) {
+        document.body.removeChild(a);
+      }
+    }, 200);
+  } catch (err) {
+    try {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (e) {
+      window.location.href = url;
+    }
+  }
+};
+
 const callNumber = (phone: string) => {
   if (!phone) return;
   const clean = cleanPhoneNumber(phone);
-  window.open(`tel:${clean}`, '_system');
+  try {
+    const a = document.createElement('a');
+    a.href = `tel:${clean}`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      if (document.body.contains(a)) document.body.removeChild(a);
+    }, 200);
+  } catch (e) {
+    window.location.href = `tel:${clean}`;
+  }
 };
 
 const sendEmail = (email: string) => {
   if (!email) return;
-  window.open(`mailto:${email}`, '_system');
+  try {
+    const a = document.createElement('a');
+    a.href = `mailto:${email}`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      if (document.body.contains(a)) document.body.removeChild(a);
+    }, 200);
+  } catch (e) {
+    window.location.href = `mailto:${email}`;
+  }
 };
 
 const openWhatsApp = (phone: string, defaultMsg = 'Bonjour, je vous contacte depuis l\'application Al Ibdae Al Alamia.') => {
@@ -377,7 +420,7 @@ const openWhatsApp = (phone: string, defaultMsg = 'Bonjour, je vous contacte dep
   }
   const encodedMsg = encodeURIComponent(defaultMsg);
   const url = `https://wa.me/${clean}?text=${encodedMsg}`;
-  window.open(url, '_system');
+  openUrlSafely(url);
 };
 
 const openExternal = (url: string) => {
@@ -386,7 +429,7 @@ const openExternal = (url: string) => {
   if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
     targetUrl = 'https://' + targetUrl;
   }
-  window.open(targetUrl, '_system');
+  openUrlSafely(targetUrl);
 };
 
 const openMap = () => {
@@ -394,13 +437,13 @@ const openMap = () => {
     openExternal(contactData.value.map_url);
   } else {
     const q = encodeURIComponent(contactData.value.map_address || contactData.value.address || 'Al Ibdae Al Alamia Tanger');
-    window.open(`https://maps.google.com/?q=${q}`, '_system');
+    openUrlSafely(`https://maps.google.com/?q=${q}`);
   }
 };
 
 const openMapDirections = () => {
   const dest = encodeURIComponent(contactData.value.map_address || contactData.value.address || 'Al Ibdae Al Alamia Tanger');
-  window.open(`https://www.google.com/maps/dir/?api=1&destination=${dest}`, '_system');
+  openUrlSafely(`https://www.google.com/maps/dir/?api=1&destination=${dest}`);
 };
 
 const fetchContactInfo = async () => {

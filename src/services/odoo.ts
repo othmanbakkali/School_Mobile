@@ -193,9 +193,9 @@ class OdooService {
     return apiRequest('/api/school/announcements', { level_id: levelId });
   }
 
-  async sendAnnouncement(title: string, content: string, levelId?: number) {
+  async sendAnnouncement(title: string, content: string, levelId?: number, levelIds?: number[]) {
     if (!this.config) throw new Error('Not logged in');
-    return apiRequest('/api/school/announcements/send', { title, content, level_id: levelId });
+    return apiRequest('/api/school/announcements/send', { title, content, level_id: levelId, level_ids: levelIds });
   }
 
   async getLevels() {

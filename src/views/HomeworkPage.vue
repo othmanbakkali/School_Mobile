@@ -47,16 +47,33 @@
             {{ getLocalizedDescription(item) }}
           </p>
           
+          <!-- Pièces jointes multiples -->
+          <div v-if="getItemAttachments(item).length > 0" class="hw-attachments-container">
+            <div class="hw-attachments-label">
+              <ion-icon :icon="attachOutline"></ion-icon>
+              <span>Documents &amp; Fichiers joints ({{ getItemAttachments(item).length }}) :</span>
+            </div>
+            <div class="hw-attachments-grid">
+              <div 
+                v-for="(att, idx) in getItemAttachments(item)" 
+                :key="att.id || idx" 
+                class="hw-attachment-chip"
+                @click.stop="downloadSingleAttachment(att)"
+              >
+                <ion-icon :icon="getFileIcon(att.name, att.mimetype)" class="chip-file-icon"></ion-icon>
+                <span class="chip-file-name">{{ att.name }}</span>
+                <span v-if="att.size" class="chip-file-size">{{ att.size }}</span>
+                <ion-icon :icon="downloadOutline" class="chip-dl-icon"></ion-icon>
+              </div>
+            </div>
+          </div>
+
           <div class="hw-bottom">
             <div class="status-indicator">
               <div class="status-dot" :class="item.state"></div>
               <span :class="'status-text-' + item.state">
                 {{ item.state === 'done' ? t('homework.statusDone') : (item.state === 'not_done' ? t('homework.statusNotDone') : t('homework.statusDraft')) }}
               </span>
-            </div>
-            <div v-if="item.attachment" class="hw-attachment" @click.stop="downloadAttachment(item)">
-              <ion-icon :icon="documentAttachOutline"></ion-icon>
-              <span>{{ t('homework.attachment') }}</span>
             </div>
             <ion-button 
               v-if="item.state === 'draft' || item.state === 'not_done'"
@@ -88,10 +105,17 @@ import {
   IonPage, IonHeader, IonToolbar, IonTitle, IonContent,
   IonIcon, IonSpinner, IonButton, IonButtons, IonMenuButton
 } from '@ionic/vue';
-import { timeOutline, documentAttachOutline } from 'ionicons/icons';
+import { 
+  timeOutline, 
+  attachOutline, 
+  downloadOutline, 
+  documentTextOutline, 
+  imageOutline, 
+  videocamOutline 
+} from 'ionicons/icons';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { odoo } from '@/services/odoo';
-import { apiRequest } from '@/services/api';
+import { apiRequest, getApiBaseUrl } from '@/services/api';
 import { downloadBase64File } from '@/services/fileDownloader';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@/services/translationService';
@@ -107,24 +131,55 @@ const loading = ref(true);
 const isArabic = (text: string) => /[\u0600-\u06FF]/.test(text || '');
 
 const getLocalizedTitle = (item: any) => {
-  // Si les deux versions ont été fournies manuellement par l'enseignant, on respecte la langue de l'app
   if (locale.value === 'ar' && item.title_ar && item.title_fr) return item.title_ar;
   if (locale.value === 'fr' && item.title_fr && item.title_ar) return item.title_fr;
-  // Sinon on affiche le texte dans sa langue réelle (Arabe en Arabe, Français en Français)
   return item.title || item.title_ar || item.title_fr || '';
 };
 
 const getLocalizedDescription = (item: any) => {
-  // Si les deux versions ont été fournies manuellement par l'enseignant, on respecte la langue de l'app
   if (locale.value === 'ar' && item.description_ar && item.description_fr) return item.description_ar;
   if (locale.value === 'fr' && item.description_fr && item.description_ar) return item.description_fr;
-  // Sinon on affiche la consigne dans sa langue réelle
   return item.description || item.description_ar || item.description_fr || '';
 };
 
 const formatDate = (dateStr: string) => {
   if (!dateStr) return '—';
   return new Date(dateStr).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+};
+
+const getItemAttachments = (item: any) => {
+  if (Array.isArray(item.attachments) && item.attachments.length > 0) {
+    return item.attachments;
+  }
+  if (item.attachment) {
+    return [{
+      id: `legacy_${item.id}`,
+      name: item.attachment_name || 'devoir_piece_jointe.pdf',
+      datas: item.attachment,
+      mimetype: 'application/pdf',
+      url: null
+    }];
+  }
+  return [];
+};
+
+const getFileIcon = (name: string = '', mime: string = '') => {
+  const n = (name || '').toLowerCase();
+  const m = (mime || '').toLowerCase();
+  if (m.includes('image') || n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.png')) return imageOutline;
+  if (m.includes('video') || n.endsWith('.mp4') || n.endsWith('.mov')) return videocamOutline;
+  return documentTextOutline;
+};
+
+const downloadSingleAttachment = (att: any) => {
+  if (!att) return;
+  if (att.url) {
+    const baseUrl = getApiBaseUrl();
+    const targetUrl = att.url.startsWith('http') ? att.url : `${baseUrl}${att.url}`;
+    window.open(targetUrl, '_blank');
+  } else if (att.datas) {
+    downloadBase64File(att.datas, att.name || 'devoir_piece_jointe.pdf');
+  }
 };
 
 const fetchData = async () => {
@@ -168,11 +223,6 @@ const toggleStatus = async (item: any) => {
   } catch (e) {
     console.error('Failed to update status', e);
   }
-};
-
-const downloadAttachment = (item: any) => {
-  if (!item || !item.attachment) return;
-  downloadBase64File(item.attachment, item.attachment_name || 'devoir_piece_jointe.pdf');
 };
 
 const handleStudentChanged = () => {
@@ -235,6 +285,77 @@ onUnmounted(() => {
   direction: rtl !important;
   font-family: 'Cairo', 'Amiri', 'Segoe UI', Tahoma, sans-serif !important;
 }
+
+/* Multiple Attachments */
+.hw-attachments-container {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+}
+
+.hw-attachments-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 8px;
+}
+
+.hw-attachments-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hw-attachment-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #ffffff;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.hw-attachment-chip:active {
+  transform: scale(0.98);
+  background: #f1f5f9;
+}
+
+.chip-file-icon {
+  font-size: 1.1rem;
+  color: #6366f1;
+  flex-shrink: 0;
+}
+
+.chip-file-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #1e293b;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip-file-size {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.chip-dl-icon {
+  font-size: 1rem;
+  color: #6366f1;
+  flex-shrink: 0;
+}
+
 .hw-bottom {
   display: flex;
   justify-content: space-between;
@@ -242,19 +363,6 @@ onUnmounted(() => {
   margin-top: 15px;
   padding-top: 10px;
   border-top: 1px solid #f1f5f9;
-}
-
-.hw-attachment {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  background: #f1f5f9;
-  padding: 4px 8px;
-  border-radius: 8px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: #6366f1;
-  cursor: pointer;
 }
 
 .status-indicator {

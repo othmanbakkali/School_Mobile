@@ -64,23 +64,44 @@
           </div>
         </div>
 
+        <!-- Bouton Télécharger l'Application Android (APK Direct) -->
+        <div class="apk-download-container">
+          <a 
+            href="/alibdae_scolaire.apk" 
+            download="alibdae_scolaire.apk" 
+            target="_blank" 
+            rel="noopener"
+            class="apk-download-btn glass-effect"
+            title="Télécharger l'APK directement sur votre smartphone Android"
+          >
+            <div class="apk-icon-circle">
+              <ion-icon :icon="logoAndroid"></ion-icon>
+            </div>
+            <div class="apk-text-block">
+              <span class="apk-subtitle">Application Mobile Android</span>
+              <strong class="apk-title">Télécharger l'APK Directement</strong>
+            </div>
+            <ion-icon :icon="downloadOutline" class="apk-download-icon"></ion-icon>
+          </a>
+        </div>
+
         <div class="school-footer">
           <p>© 2026 Smart Digital School by <a href="https://www.sdbo.ma" target="_blank" rel="noopener" class="sdbo-link">www.sdbo.ma</a></p>
         </div>
       </div>
 
-      <!-- Modal de Première Connexion : Changement Obligatoire du Mot de Passe -->
-      <ion-modal v-if="showFirstLoginModal" :is-open="showFirstLoginModal" :backdrop-dismiss="false" class="first-login-modal">
+      <!-- Modal de Première Connexion / Réinitialisation : Changement Obligatoire du Mot de Passe -->
+      <ion-modal :is-open="showFirstLoginModal" :backdrop-dismiss="false" @didDismiss="showFirstLoginModal = false" class="first-login-modal">
         <div class="first-login-modal-wrapper">
           <div class="modal-card glass-modal">
             <div class="shield-badge">
               <ion-icon :icon="shieldCheckmarkOutline"></ion-icon>
             </div>
 
-            <h2 class="modal-title">Première Connexion</h2>
+            <h2 class="modal-title">Nouveau Mot de Passe</h2>
             <p class="modal-intro">
               Bienvenue <strong v-if="pendingParentName">{{ pendingParentName }}</strong> ! 
-              Pour garantir la sécurité et la confidentialité du dossier scolaire de vos enfants, veuillez définir un <strong>nouveau mot de passe personnel</strong> pour remplacer le mot de passe initial.
+              Pour garantir la sécurité et la confidentialité de votre espace parent, veuillez définir votre <strong>nouveau mot de passe personnel</strong> pour remplacer le mot de passe provisoire.
             </p>
 
             <div class="initial-pass-info">
@@ -181,7 +202,8 @@ import {
   schoolOutline, globeOutline, personOutline, lockClosedOutline, 
   arrowForwardOutline, serverOutline, callOutline, informationCircleOutline,
   shieldCheckmarkOutline, keyOutline, checkmarkDoneOutline, eyeOutline, 
-  eyeOffOutline, checkmarkCircle, ellipseOutline, alertCircleOutline 
+  eyeOffOutline, checkmarkCircle, ellipseOutline, alertCircleOutline,
+  logoAndroid, downloadOutline
 } from 'ionicons/icons';
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
@@ -192,7 +214,7 @@ const router = useRouter();
 const defaultOdooUrl = import.meta.env.VITE_ODOO_URL || (
   typeof window !== 'undefined' && window.location && window.location.protocol === 'https:'
     ? window.location.origin
-    : 'https://adminschool.alibdaealamia.ma'
+    : 'https://scolarite.alibdaealamia.ma'
 );
 const url = ref(defaultOdooUrl);
 const db = ref(import.meta.env.VITE_ODOO_DB || 'alibdaealamia');
@@ -537,6 +559,76 @@ const cancelFirstLogin = () => {
 
 .bullet {
   color: #e2e8f0;
+}
+
+/* APK Download Button Styles */
+.apk-download-container {
+  margin-top: 24px;
+  display: flex;
+  justify-content: center;
+}
+
+.apk-download-btn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.5px solid rgba(16, 185, 129, 0.3);
+  border-radius: 16px;
+  text-decoration: none;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.12);
+  transition: all 0.25s ease;
+  width: 100%;
+  max-width: 360px;
+}
+
+.apk-download-btn:active,
+.apk-download-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(16, 185, 129, 0.6);
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.2);
+}
+
+.apk-icon-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 1.5rem;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
+}
+
+.apk-text-block {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  text-align: left;
+}
+
+.apk-subtitle {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #059669;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.apk-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.apk-download-icon {
+  font-size: 1.4rem;
+  color: #10b981;
+  flex-shrink: 0;
 }
 
 .school-footer {

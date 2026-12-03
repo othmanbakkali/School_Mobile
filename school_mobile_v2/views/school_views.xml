@@ -698,6 +698,7 @@
                         <page string="Élèves Inscrits" name="students">
                             <field name="current_student_ids">
                                 <list>
+                                    <field name="photo" widget="image" options="{'size': [36, 36]}" class="student-avatar-cell" string="Photo"/>
                                     <field name="name"/>
                                     <field name="massar_number"/>
                                     <field name="parent_id"/>
@@ -735,6 +736,7 @@
                         <page string="Enfants" name="children">
                             <field name="student_ids">
                                 <list>
+                                    <field name="photo" widget="image" options="{'size': [36, 36]}" class="student-avatar-cell" string="Photo"/>
                                     <field name="name"/>
                                     <field name="level_id"/>
                                 </list>
@@ -816,6 +818,7 @@ records.action_reset_mobile_password()
         <field name="priority">1</field>
         <field name="arch" type="xml">
             <list string="Liste des Élèves">
+                <field name="photo" widget="image" options="{'size': [36, 36]}" class="student-avatar-cell" string="Photo"/>
                 <field name="massar_number" string="N° Massar" decoration-bf="1"/>
                 <field name="name"/>
                 <field name="level_id"/>
@@ -890,7 +893,7 @@ records.action_reset_mobile_password()
                                     <field name="avg_cc2" string="Moyenne CC2"/>
                                     <field name="avg_oral" string="Moyenne Oral"/>
                                     <field name="avg_mid_term" string="Moyenne Mid-term"/>
-                                    <field name="final_mark" string="Moyenne Matière (/20)" decoration-bf="1" decoration-success="final_mark >= 10" decoration-danger="final_mark &lt; 10"/>
+                                    <field name="final_mark" string="Moyenne Matière (/10)" decoration-bf="1" decoration-success="final_mark >= 5" decoration-danger="final_mark &lt; 5"/>
                                     <field name="coefficient" string="Coeff."/>
                                     <field name="weighted_mark" string="Note Pondérée"/>
                                     <field name="appreciation" string="Appréciation" decoration-info="appreciation in ('Très Bien', 'Bien')"/>
@@ -1177,7 +1180,7 @@ records.action_reset_mobile_password()
                         <h1><field name="title" placeholder="Titre de l'annonce"/></h1>
                     </div>
                     <group>
-                        <field name="level_id" placeholder="Tous les niveaux"/>
+                        <field name="level_ids" widget="many2many_tags" placeholder="Tous les niveaux si vide" options="{'no_create_edit': True}"/>
                         <field name="date"/>
                         <field name="attachment" filename="attachment_name"/>
                         <field name="attachment_name" invisible="1"/>
@@ -1219,9 +1222,17 @@ records.action_reset_mobile_password()
                     </group>
                     
                     <notebook>
-                        <page string="Consignes &amp; Pièce Jointe">
-                            <group string="Document / Fichier">
-                                <field name="attachment" filename="attachment_name"/>
+                        <page string="Consignes &amp; Pièces Jointes">
+                            <group string="Documents &amp; Fichiers joints multiples (PDF, Images, Word...)">
+                                <field name="attachment_ids" nolabel="1">
+                                    <list editable="bottom">
+                                        <field name="datas" filename="name" string="Fichier"/>
+                                        <field name="name" string="Nom du fichier"/>
+                                    </list>
+                                </field>
+                            </group>
+                            <group string="Fichier principal unique (optionnel)">
+                                <field name="attachment" filename="attachment_name" string="Fichier unique"/>
                                 <field name="attachment_name" invisible="1"/>
                             </group>
                             <separator string="Consignes &amp; Description"/>
@@ -1496,9 +1507,17 @@ records.action_reset_mobile_password()
                             <field name="year_id" readonly="1" options="{'no_open': True, 'no_create': True}"/>
                         </group>
                     </group>
-                    <group string="Fichier ou Lien">
-                        <field name="url"/>
-                        <field name="datas" filename="name"/>
+                    <group string="Fichiers joints multiples (PDF, Vidéo, Images, Docs...)">
+                        <field name="attachment_ids" nolabel="1">
+                            <list editable="bottom">
+                                <field name="datas" filename="name" string="Fichier"/>
+                                <field name="name" string="Nom du fichier"/>
+                            </list>
+                        </field>
+                    </group>
+                    <group string="Fichier unique (optionnel) ou Lien externe">
+                        <field name="datas" filename="name" string="Fichier principal unique"/>
+                        <field name="url" placeholder="Ex: Lien vidéo YouTube, Google Drive ou site externe..."/>
                     </group>
                 </sheet>
             </form>
@@ -2241,15 +2260,17 @@ records.action_reset_mobile_password()
     <!-- =================================================== -->
     <!-- MESSAGES AUX PARENTS / ANNONCES VIEWS               -->
     <!-- =================================================== -->
+
     <record id="view_school_announcement_kanban" model="ir.ui.view">
         <field name="name">school.announcement.kanban</field>
         <field name="model">school.announcement</field>
         <field name="arch" type="xml">
-            <kanban default_group_by="level_id" class="o_kanban_mobile">
+            <kanban class="o_kanban_mobile">
                 <field name="title"/>
                 <field name="content"/>
                 <field name="date"/>
-                <field name="level_id"/>
+                <field name="level_ids"/>
+                <field name="levels_display"/>
                 <field name="author_id"/>
                 <field name="attachment_name"/>
                 <templates>
@@ -2259,8 +2280,8 @@ records.action_reset_mobile_password()
                                 <h5 class="fw-bold text-primary mb-0">
                                     <i class="fa fa-bullhorn me-2 text-warning"/> <field name="title"/>
                                 </h5>
-                                <t t-if="record.level_id.raw_value">
-                                    <span class="badge text-bg-info"><field name="level_id"/></span>
+                                <t t-if="record.level_ids.raw_value and record.level_ids.raw_value.length > 0">
+                                    <span class="badge text-bg-info"><field name="levels_display"/></span>
                                 </t>
                                 <t t-else="">
                                     <span class="badge text-bg-secondary">Tous les niveaux</span>
@@ -2288,8 +2309,8 @@ records.action_reset_mobile_password()
                                 <h5 class="fw-bold text-primary mb-0">
                                     <i class="fa fa-bullhorn me-2 text-warning"/> <field name="title"/>
                                 </h5>
-                                <t t-if="record.level_id.raw_value">
-                                    <span class="badge text-bg-info"><field name="level_id"/></span>
+                                <t t-if="record.level_ids.raw_value and record.level_ids.raw_value.length > 0">
+                                    <span class="badge text-bg-info"><field name="levels_display"/></span>
                                 </t>
                                 <t t-else="">
                                     <span class="badge text-bg-secondary">Tous les niveaux</span>
@@ -2322,7 +2343,8 @@ records.action_reset_mobile_password()
         <field name="arch" type="xml">
             <list string="Messages aux Parents">
                 <field name="title"/>
-                <field name="level_id"/>
+                <field name="level_ids" widget="many2many_tags" optional="show"/>
+                <field name="levels_display" optional="hide"/>
                 <field name="date"/>
                 <field name="author_id"/>
                 <field name="attachment_name"/>
@@ -2341,7 +2363,7 @@ records.action_reset_mobile_password()
                     </div>
                     <group>
                         <group>
-                            <field name="level_id" placeholder="Tous les niveaux si vide"/>
+                            <field name="level_ids" widget="many2many_tags" placeholder="Tous les niveaux si vide" options="{'no_create_edit': True}"/>
                             <field name="year_id" readonly="1" options="{'no_open': True, 'no_create': True}"/>
                         </group>
                         <group>

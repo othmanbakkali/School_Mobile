@@ -15,7 +15,8 @@ export default defineConfig(() => ({
       workbox: {
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        importScripts: ['/sw-push.js']
+        importScripts: ['/sw-push.js'],
+        navigateFallbackDenylist: [/^\/api/, /\.apk$/i, /alibdae_scolaire\.apk/i]
       },
       includeAssets: ['favicon.ico', 'favicon.png', 'apple-touch-icon.png', 'icons/*.webp'],
       manifest: {

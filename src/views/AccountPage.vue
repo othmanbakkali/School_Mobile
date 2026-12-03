@@ -126,7 +126,7 @@
               </div>
             </div>
             <div class="child-grade-badge" v-if="child.average_grade">
-              {{ child.average_grade.toFixed(2) }}/20
+              {{ child.average_grade.toFixed(2) }}/10
             </div>
           </div>
         </div>

@@ -173,24 +173,25 @@ class SchoolParent(models.Model):
     def action_reset_mobile_password(self):
         reset_count = 0
         for parent in self:
-            try:
-                payload = json.dumps({
-                    'parent_id': parent.id,
-                    'phone': parent.phone or '',
-                    'email': parent.email or '',
-                    'temporary_password': '20262027'
-                }).encode('utf-8')
-                req = urllib.request.Request(
-                    'http://localhost:3000/api/auth/reset-password',
-                    data=payload,
-                    headers={'Content-Type': 'application/json'}
-                )
-                with urllib.request.urlopen(req, timeout=5) as response:
-                    if response.status == 200:
-                        reset_count += 1
-            except Exception as e:
-                _logger.warning("Erreur réinitialisation mot de passe parent %s: %s", parent.id, e)
-                reset_count += 1
+            payload = json.dumps({
+                'parent_id': parent.id,
+                'phone': parent.phone or '',
+                'email': parent.email or '',
+                'temporary_password': '20262027'
+            }).encode('utf-8')
+            for target_url in ['http://127.0.0.1:3000/api/auth/reset-password', 'http://localhost:3000/api/auth/reset-password']:
+                try:
+                    req = urllib.request.Request(
+                        target_url,
+                        data=payload,
+                        headers={'Content-Type': 'application/json'}
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as response:
+                        if response.status in (200, 201):
+                            reset_count += 1
+                            break
+                except Exception as e:
+                    _logger.warning("Erreur reset-password via %s pour parent %s: %s", target_url, parent.id, e)
         
         target_label = self.name if len(self) == 1 else f"{len(self)} parents"
         return {
@@ -223,7 +224,7 @@ class SchoolGradeSummary(models.Model):
     avg_cc2 = fields.Float(string='Moyenne CC2', digits=(5, 2), default=0.0)
     avg_oral = fields.Float(string='Note Oral', digits=(5, 2), default=0.0)
     avg_mid_term = fields.Float(string='Note Mid-term', digits=(5, 2), default=0.0)
-    final_mark = fields.Float(string='Moyenne Matière (/20)', digits=(5, 2), default=0.0)
+    final_mark = fields.Float(string='Moyenne Matière (/10)', digits=(5, 2), default=0.0)
     coefficient = fields.Float(string='Coeff.', default=1.0)
     weighted_mark = fields.Float(string='Note Pondérée', digits=(5, 2), default=0.0)
     appreciation = fields.Char(string='Appréciation')
@@ -309,7 +310,8 @@ class SchoolStudent(models.Model):
                     if l.oral_mark: oral_list.append(l.oral_mark)
                     if l.mid_term_mark: mid_list.append(l.mid_term_mark)
 
-                avg_final = round(sum(final_marks) / sub_count, 2) if sub_count > 0 else 0.0
+                evaluated_finals = [m for m in final_marks if m > 0]
+                avg_final = round(sum(evaluated_finals) / len(evaluated_finals), 2) if evaluated_finals else 0.0
                 avg_cc1 = round(sum(cc1_list) / len(cc1_list), 2) if cc1_list else 0.0
                 avg_cc2 = round(sum(cc2_list) / len(cc2_list), 2) if cc2_list else 0.0
                 avg_oral = round(sum(oral_list) / len(oral_list), 2) if oral_list else 0.0
@@ -317,14 +319,17 @@ class SchoolStudent(models.Model):
                 coeff = subj.coefficient or 1.0
                 weighted = round(avg_final * coeff, 2)
 
+                cfg = self.env['school.config'].sudo().search([], limit=1)
+                scale = float(cfg.grade_scale) if (cfg and cfg.grade_scale) else 10.0
+                scaled_20 = avg_final * (20.0 / scale) if scale > 0 else avg_final
                 appr = ''
-                if avg_final >= 16:
+                if scaled_20 >= 16:
                     appr = 'Très Bien'
-                elif avg_final >= 14:
+                elif scaled_20 >= 14:
                     appr = 'Bien'
-                elif avg_final >= 12:
+                elif scaled_20 >= 12:
                     appr = 'Assez Bien'
-                elif avg_final >= 10:
+                elif scaled_20 >= 10:
                     appr = 'Passable'
                 elif avg_final > 0:
                     appr = 'Insuffisant'
@@ -358,7 +363,7 @@ class SchoolStudent(models.Model):
     @api.depends('grade_summary_ids.final_mark', 'grade_summary_ids.coefficient')
     def _compute_average_grade(self):
         for student in self:
-            summaries = student.grade_summary_ids
+            summaries = student.grade_summary_ids.filtered(lambda s: s.final_mark > 0)
             if summaries:
                 total_weighted = sum(s.final_mark * (s.coefficient or 1.0) for s in summaries)
                 total_coeff = sum(s.coefficient or 1.0 for s in summaries)
@@ -499,35 +504,42 @@ class SchoolStudent(models.Model):
 
     def _compute_album_count(self):
         for student in self:
+            st_id = _clean_id(student)
+            if not st_id:
+                student.album_count = 0
+                continue
+            lvl_id = _clean_id(student.level_id)
             count_photos = self.env['school.album.photo'].search_count([
                 '|', '|',
-                ('student_id', '=', student.id),
-                ('student_ids', 'in', [student.id]),
-                '&', ('level_id', '=', student.level_id.id if student.level_id else False), ('target_type', '=', 'level')
+                ('student_id', '=', st_id),
+                ('student_ids', 'in', [st_id]),
+                '&', ('level_id', '=', lvl_id or False), ('target_type', '=', 'level')
             ])
             count_att = self.env['ir.attachment'].search_count([
                 ('res_model', '=', 'school.student'),
-                ('res_id', '=', student.id),
+                ('res_id', '=', st_id),
                 ('mimetype', 'ilike', 'image')
             ])
             student.album_count = count_photos + count_att
 
     def action_view_album(self):
         self.ensure_one()
+        st_id = _clean_id(self)
+        lvl_id = _clean_id(self.level_id)
         return {
-            'name': f'Album Photo - {self.name}',
+            'name': f'Album Photo - {self.name or "Élève"}',
             'type': 'ir.actions.act_window',
             'res_model': 'school.album.photo',
             'view_mode': 'kanban,list,form',
             'domain': [
                 '|', '|',
-                ('student_id', '=', self.id),
-                ('student_ids', 'in', [self.id]),
-                '&', ('level_id', '=', self.level_id.id if self.level_id else False), ('target_type', '=', 'level')
+                ('student_id', '=', st_id or False),
+                ('student_ids', 'in', [st_id] if st_id else []),
+                '&', ('level_id', '=', lvl_id or False), ('target_type', '=', 'level')
             ],
             'context': {
-                'default_student_id': self.id,
-                'default_level_id': self.level_id.id if self.level_id else False,
+                'default_student_id': st_id or False,
+                'default_level_id': lvl_id or False,
                 'default_target_type': 'student',
             },
             'target': 'current',
@@ -676,6 +688,25 @@ class SchoolAttendance(models.Model):
                 self.year_id = self.student_id.year_id
 
 
+class SchoolHomeworkAttachment(models.Model):
+    _name = 'school.homework.attachment'
+    _description = 'Pièce jointe Devoir'
+
+    homework_id = fields.Many2one('school.homework', string='Devoir', ondelete='cascade', required=True)
+    name = fields.Char(string='Nom du fichier', required=True)
+    datas = fields.Binary(string='Fichier', required=True)
+    mimetype = fields.Char(string='Type MIME')
+    file_size = fields.Integer(string='Taille', compute='_compute_file_size', store=True)
+
+    @api.depends('datas')
+    def _compute_file_size(self):
+        for rec in self:
+            if rec.datas:
+                rec.file_size = len(rec.datas)
+            else:
+                rec.file_size = 0
+
+
 class SchoolHomework(models.Model):
     _name = 'school.homework'
     _description = 'Devoirs'
@@ -715,8 +746,13 @@ class SchoolHomework(models.Model):
         ('done', 'Fait'),
         ('not_done', 'Non fait')
     ], string='État', default='draft', required=True)
-    attachment = fields.Binary(string='Pièce Jointe')
+    attachment = fields.Binary(string='Pièce Jointe (Fichier unique)')
     attachment_name = fields.Char(string='Nom du fichier')
+    attachment_ids = fields.One2many(
+        'school.homework.attachment',
+        'homework_id',
+        string='Pièces Jointes (Fichiers multiples)'
+    )
 
     @api.model
     def check_and_update_expired_homework(self):
@@ -1321,11 +1357,64 @@ class SchoolAnnouncement(models.Model):
     title = fields.Char(string='Titre', required=True)
     content = fields.Text(string='Contenu', required=True)
     date = fields.Datetime(string='Date d\'envoi', default=fields.Datetime.now)
-    level_id = fields.Many2one('school.level', string='Niveau (Optionnel)', help="Laisse vide pour envoyer à tous les parents")
+    level_ids = fields.Many2many(
+        'school.level',
+        'school_announcement_level_rel',
+        'announcement_id',
+        'level_id',
+        string='Niveau(x) (Optionnel)',
+        help="Laisse vide pour envoyer à tous les parents, ou sélectionne un ou plusieurs niveaux"
+    )
+    level_id = fields.Many2one(
+        'school.level',
+        string='Niveau (Optionnel)',
+        help="Laisse vide pour envoyer à tous les parents"
+    )
+    levels_display = fields.Char(
+        string='Destinataires / Niveaux',
+        compute='_compute_levels_display',
+        store=True
+    )
     author_id = fields.Many2one('res.users', string='Auteur', default=lambda self: self.env.user)
     attachment = fields.Binary(string='Pièce Jointe')
     attachment_name = fields.Char(string='Nom du fichier')
     year_id = fields.Many2one('school.year', string='Année Scolaire', default=_default_year_id, readonly=True)
+
+    @api.depends('level_ids', 'level_ids.name', 'level_id', 'level_id.name')
+    def _compute_levels_display(self):
+        for rec in self:
+            if rec.level_ids:
+                names = [l.name for l in rec.level_ids if l.name]
+                rec.levels_display = ", ".join(names) if names else "Tous les niveaux"
+            elif rec.level_id:
+                rec.levels_display = rec.level_id.name
+            else:
+                rec.levels_display = "Tous les niveaux"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        curr_year = _get_current_year_record(self.env)
+        for vals in vals_list:
+            if not vals.get('year_id') and curr_year:
+                vals['year_id'] = curr_year.id
+            if vals.get('level_id') and not vals.get('level_ids'):
+                vals['level_ids'] = [(4, vals['level_id'])]
+        records = super(SchoolAnnouncement, self).create(vals_list)
+        for rec in records:
+            if rec.level_ids and not rec.level_id:
+                rec.level_id = rec.level_ids[0].id
+        return records
+
+    def write(self, vals):
+        if vals.get('level_id') and not vals.get('level_ids'):
+            vals['level_ids'] = [(4, vals['level_id'])]
+        res = super(SchoolAnnouncement, self).write(vals)
+        for rec in self:
+            if rec.level_ids and not rec.level_id:
+                rec.level_id = rec.level_ids[0].id
+            elif not rec.level_ids and rec.level_id:
+                rec.level_id = False
+        return res
 
 
 class SchoolConfig(models.Model):
@@ -1337,9 +1426,9 @@ class SchoolConfig(models.Model):
     current_year_id = fields.Many2one('school.year', string='Année Scolaire Actuelle')
     default_level_id = fields.Many2one('school.level', string='Niveau / Classe par Défaut')
     grade_scale = fields.Selection([
-        ('20', 'Sur 20 (/20)'),
         ('10', 'Sur 10 (/10)'),
-    ], string='Système de notation', default='20', required=True, help="Définit si les notes et moyennes sont sur 10 ou sur 20")
+        ('20', 'Sur 20 (/20)'),
+    ], string='Système de notation', default='10', required=True, help="Définit si les notes et moyennes sont sur 10 ou sur 20")
     logo = fields.Binary(string='Logo de l\'application')
     address = fields.Text(string='Adresse')
     phone = fields.Char(string='Téléphone')
@@ -1665,6 +1754,25 @@ class SchoolCahierTransmission(models.Model):
             self.student_id = False
 
 
+class SchoolResourceAttachment(models.Model):
+    _name = 'school.resources.attachment'
+    _description = 'Fichier Ressource'
+
+    resource_id = fields.Many2one('school.resources', string='Ressource', ondelete='cascade', required=True)
+    name = fields.Char(string='Nom du fichier', required=True)
+    datas = fields.Binary(string='Fichier', required=True)
+    mimetype = fields.Char(string='Type MIME')
+    file_size = fields.Integer(string='Taille', compute='_compute_file_size', store=True)
+
+    @api.depends('datas')
+    def _compute_file_size(self):
+        for rec in self:
+            if rec.datas:
+                rec.file_size = len(rec.datas)
+            else:
+                rec.file_size = 0
+
+
 class SchoolResource(models.Model):
     _name = 'school.resources'
     _description = 'Ressources Pédagogiques'
@@ -1711,6 +1819,11 @@ class SchoolResource(models.Model):
     size = fields.Char(string='Taille')
     url = fields.Char(string='URL')
     datas = fields.Binary(string='Fichier (Données)')
+    attachment_ids = fields.One2many(
+        'school.resources.attachment',
+        'resource_id',
+        string='Fichiers joints (Fichiers multiples)'
+    )
     level_id = fields.Many2one('school.level', string='Niveau / Classe')
     year_id = fields.Many2one('school.year', string='Année Scolaire', default=_default_year_id, readonly=True)
 

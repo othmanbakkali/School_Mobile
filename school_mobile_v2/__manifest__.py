@@ -22,6 +22,7 @@
     'assets': {
         'web.assets_backend': [
             'school_mobile_v2/static/src/js/debrand_title.js',
+            'school_mobile_v2/static/src/css/student_avatar.css',
         ],
         'web.assets_frontend': [
             'school_mobile_v2/static/src/js/debrand_title.js',

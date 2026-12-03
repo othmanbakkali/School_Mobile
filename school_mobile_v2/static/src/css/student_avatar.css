@@ -1,0 +1,52 @@
+/* =========================================================================
+   Agrandissement / Zoom au survol de la photo de l'élève (Liste Odoo)
+   ========================================================================= */
+
+.o_list_table td[data-name="photo"],
+.o_list_table td.o_data_cell[name="photo"],
+.o_list_table td.student-avatar-cell {
+    overflow: visible !important;
+    text-align: center;
+    width: 48px;
+    min-width: 48px;
+    padding: 3px 6px !important;
+}
+
+.o_list_table td[data-name="photo"] img,
+.o_list_table td.o_data_cell[name="photo"] img,
+.o_list_table td.student-avatar-cell img,
+.o_list_table td[data-name="photo"] .o_field_image img,
+.student-avatar-hover {
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 50% !important;
+    object-fit: cover !important;
+    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, border-radius 0.2s ease !important;
+    transform-origin: center center;
+    cursor: zoom-in;
+    vertical-align: middle;
+    display: inline-block;
+    border: 1.5px solid #e2e8f0;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.o_list_table td[data-name="photo"]:hover img,
+.o_list_table td.o_data_cell[name="photo"]:hover img,
+.o_list_table td.student-avatar-cell:hover img,
+.o_list_table td[data-name="photo"] img:hover,
+.o_list_table td[data-name="photo"] .o_field_image:hover img,
+.student-avatar-hover:hover {
+    transform: scale(3.8) !important;
+    position: relative !important;
+    z-index: 999999 !important;
+    border-radius: 12px !important;
+    border: 2px solid #6366f1 !important;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(99, 102, 241, 0.3) !important;
+    background: #ffffff !important;
+}
+
+.o_list_table tr:has(td[data-name="photo"]:hover),
+.o_list_table tr:has(td.student-avatar-cell:hover) {
+    z-index: 99999 !important;
+    position: relative;
+}

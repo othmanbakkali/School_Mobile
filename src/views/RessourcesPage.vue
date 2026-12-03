@@ -55,8 +55,29 @@
             <div class="res-info">
               <h3>{{ res.name }}</h3>
               <p>{{ getSubjectDisplay(res) }} · {{ getTeacherDisplay(res) }}</p>
+              
+              <!-- Multiple Attached Files (if > 1) -->
+              <div v-if="res.attachments && res.attachments.length > 1" class="res-files-sublist" @click.stop>
+                <div class="res-files-count">
+                  <ion-icon :icon="attachOutline"></ion-icon>
+                  <span>{{ res.attachments.length }} fichiers disponibles :</span>
+                </div>
+                <div class="res-files-chips">
+                  <div 
+                    v-for="(att, idx) in res.attachments" 
+                    :key="att.id || idx" 
+                    class="res-file-chip"
+                    @click.stop="downloadSingleAttachment(att)"
+                  >
+                    <span>{{ att.name }}</span>
+                    <span v-if="att.size" class="res-chip-size">({{ att.size }})</span>
+                    <ion-icon :icon="downloadOutline"></ion-icon>
+                  </div>
+                </div>
+              </div>
+
               <div class="res-meta">
-                <span class="res-size">{{ res.size || '' }}</span>
+                <span class="res-size">{{ res.size || (res.attachments && res.attachments.length > 0 ? res.attachments.length + ' fichier(s)' : '') }}</span>
                 <span class="res-date">{{ formatDate(res.date || res.create_date) }}</span>
               </div>
             </div>
@@ -75,7 +96,7 @@ import {
   IonPage, IonHeader, IonToolbar, IonTitle, IonContent,
   IonButtons, IonBackButton, IonMenuButton, IonIcon, IonSpinner, IonButton, onIonViewWillEnter
 } from '@ionic/vue';
-import { searchOutline, documentOutline, downloadOutline } from 'ionicons/icons';
+import { searchOutline, documentOutline, downloadOutline, attachOutline } from 'ionicons/icons';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { odoo } from '@/services/odoo';
 import { apiRequest, getApiBaseUrl } from '@/services/api';
@@ -139,7 +160,11 @@ const getFileIcon = (type: string, mime: string) => {
 const formatDate = (d: string) => d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
 
 const openResource = (res: any) => {
-  if (res.id) {
+  if (res.attachments && res.attachments.length > 0 && res.attachments[0].url) {
+    const baseUrl = getApiBaseUrl();
+    const targetUrl = res.attachments[0].url.startsWith('http') ? res.attachments[0].url : `${baseUrl}${res.attachments[0].url}`;
+    window.open(targetUrl, '_blank');
+  } else if (res.id) {
     const baseUrl = getApiBaseUrl();
     const viewUrl = `${baseUrl}/api/school/resources/view/${res.id}`;
     window.open(viewUrl, '_blank');
@@ -163,7 +188,46 @@ const openResource = (res: any) => {
   }
 };
 
+const downloadSingleAttachment = (att: any) => {
+  if (!att) return;
+  if (att.url) {
+    const baseUrl = getApiBaseUrl();
+    const downloadUrl = att.url.startsWith('http') ? att.url : `${baseUrl}${att.url}`;
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.setAttribute('download', att.name || 'document.pdf');
+    link.target = '_blank';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } else if (att.datas) {
+    try {
+      const byteCharacters = atob(att.datas);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      const blob = new Blob([byteArray], { type: att.mimetype || 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = att.name || 'document.pdf';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    } catch (e) {
+      console.error('Erreur téléchargement fichier:', e);
+    }
+  }
+};
+
 const downloadResource = (res: any) => {
+  if (res.attachments && res.attachments.length === 1) {
+    downloadSingleAttachment(res.attachments[0]);
+    return;
+  }
   if (res.id) {
     const baseUrl = getApiBaseUrl();
     const downloadUrl = `${baseUrl}/api/school/resources/download/${res.id}`;
@@ -224,16 +288,14 @@ const fetchData = async () => {
         level_id: student.level_id?.[0]
       });
     } else {
-      // Pour les enseignants, direction ou consultation globale de l'établissement
       resources.value = await apiRequest('/api/school/resources', {});
     }
   } catch (e) {
-    // Demo data
     resources.value = [
-      { id: 1, name: 'Cours de Mathématiques - Chapitre 5', subject: 'Mathématiques', teacher: 'M. Dubois', type: 'pdf', mimetype: 'application/pdf', date: new Date().toISOString(), url: null },
-      { id: 2, name: 'Exercices de Français - Conjugaison', subject: 'Français', teacher: 'Mme. Martin', type: 'doc', mimetype: 'application/msword', date: new Date(Date.now() - 86400000).toISOString(), url: null },
-      { id: 3, name: 'Carte du Monde - Histoire-Géo', subject: 'Histoire-Géo', teacher: 'M. Alaoui', type: 'image', mimetype: 'image/jpeg', date: new Date(Date.now() - 2 * 86400000).toISOString(), url: null },
-      { id: 4, name: 'Résumé Sciences Naturelles S1', subject: 'Sciences', teacher: 'Mme. Benali', type: 'pdf', mimetype: 'application/pdf', date: new Date(Date.now() - 3 * 86400000).toISOString(), url: null },
+      { id: 1, name: 'Cours de Mathématiques - Chapitre 5', subject: 'Mathématiques', teacher: 'M. Dubois', type: 'pdf', mimetype: 'application/pdf', date: new Date().toISOString(), url: null, attachments: [] },
+      { id: 2, name: 'Exercices de Français - Conjugaison', subject: 'Français', teacher: 'Mme. Martin', type: 'doc', mimetype: 'application/msword', date: new Date(Date.now() - 86400000).toISOString(), url: null, attachments: [] },
+      { id: 3, name: 'Carte du Monde - Histoire-Géo', subject: 'Histoire-Géo', teacher: 'M. Alaoui', type: 'image', mimetype: 'image/jpeg', date: new Date(Date.now() - 2 * 86400000).toISOString(), url: null, attachments: [] },
+      { id: 4, name: 'Résumé Sciences Naturelles S1', subject: 'Sciences', teacher: 'Mme. Benali', type: 'pdf', mimetype: 'application/pdf', date: new Date(Date.now() - 3 * 86400000).toISOString(), url: null, attachments: [] },
     ];
   } finally {
     loading.value = false;
@@ -302,4 +364,54 @@ onUnmounted(() => {
 .res-info p { margin: 3px 0 5px; font-size: 0.75rem; color: #64748b; }
 .res-meta { display: flex; gap: 10px; }
 .res-size, .res-date { font-size: 0.7rem; color: #94a3b8; font-weight: 600; }
+
+.res-files-sublist {
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border-radius: 8px;
+  border: 1px dashed #cbd5e1;
+}
+
+.res-files-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+.res-files-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.res-file-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #ffffff;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #4338ca;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.res-file-chip:active {
+  background: #eef2ff;
+}
+
+.res-chip-size {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  font-weight: 500;
+}
 </style>

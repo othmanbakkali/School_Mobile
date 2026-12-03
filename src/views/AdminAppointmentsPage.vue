@@ -121,7 +121,7 @@
                   <ion-icon :icon="callOutline"></ion-icon>
                   <span>{{ apt.parent_phone }}</span>
                 </a>
-                <a v-if="apt.parent_phone" :href="'https://wa.me/' + cleanPhone(apt.parent_phone)" target="_blank" class="quick-wa-btn">
+                <a v-if="apt.parent_phone" :href="'https://wa.me/' + cleanPhone(apt.parent_phone)" target="_blank" rel="noopener noreferrer" class="quick-wa-btn">
                   <ion-icon :icon="logoWhatsapp"></ion-icon>
                 </a>
               </div>

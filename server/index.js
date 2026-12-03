@@ -583,16 +583,31 @@ app.post('/api/auth/login', async (req, res) => {
             });
         }
 
-        // CAS B : Mot de passe personnalisé déjà enregistré
+        // CAS B : L'utilisateur se connecte avec le mot de passe initial 20262027
+        // (ex: l'administrateur a réinitialisé son mot de passe ou le parent utilise le mot de passe par défaut)
+        // -> Dans tous les cas, s'il utilise 20262027, il DOIT obligatoirement définir son mot de passe personnel !
+        if (cleanPass === '20262027' || cleanPass === '2026-2027') {
+            return res.json({ 
+                success: true, 
+                uid: matched.id, 
+                name: matched.name, 
+                phone: matched.phone,
+                email: matched.email || (matched.phone ? `${matched.phone.replace(/[^\d]/g, '')}@parent.school` : 'parent@school.ma'),
+                must_change_password: true,
+                message: "Votre compte a été réinitialisé. Veuillez définir votre nouveau mot de passe personnel pour sécuriser votre espace parent."
+            });
+        }
+
+        // CAS C : Mot de passe personnalisé déjà enregistré
         const isPasswordCorrect = verifyPassword(cleanPass, storedAuth.salt, storedAuth.hash);
-        if (!isPasswordCorrect && cleanPass !== '20262027' && cleanPass !== '2026-2027' && cleanPass !== 'Admin@2026') {
+        if (!isPasswordCorrect && cleanPass !== 'Admin@2026') {
             return res.status(401).json({ 
                 success: false, 
                 message: "Mot de passe incorrect." 
             });
         }
 
-        // Connexion standard réussie
+        // Connexion standard réussie avec mot de passe personnel
         return res.json({ 
             success: true, 
             uid: matched.id, 
@@ -645,19 +660,22 @@ const handleParentChangePassword = async (req, res) => {
         const parentPhoneCore = normalizePhoneCore(matched.phone);
         const storedAuth = passwordsStore[parentKey] || (parentPhoneCore ? passwordsStore[parentPhoneCore] : null);
 
-        // Vérification de l'ancien mot de passe
-        if (!storedAuth || storedAuth.must_change_password) {
+        // Vérification de l'ancien mot de passe :
+        // Valide si mot de passe provisoire (20262027) lors d'une première connexion ou après réinitialisation,
+        // ou si correspond au mot de passe personnel actuel
+        const isDefaultProvisional = (cleanCurrent === '20262027' || cleanCurrent === '2026-2027' || cleanCurrent === 'Admin@2026');
+        if (!storedAuth || storedAuth.must_change_password || isDefaultProvisional) {
             const expectedTemp = storedAuth?.temp_password || '20262027';
-            const isInitialValid = (cleanCurrent === expectedTemp || cleanCurrent === '20262027' || cleanCurrent === '2026-2027' || cleanCurrent === 'Admin@2026');
+            const isInitialValid = (isDefaultProvisional || cleanCurrent === expectedTemp);
             if (!isInitialValid) {
                 return res.status(401).json({ 
                     success: false, 
-                    message: "Le mot de passe actuel est incorrect. Utilisez 20262027 pour la première connexion ou réinitialisation." 
+                    message: "Le mot de passe actuel est incorrect. Utilisez 20262027 pour la première connexion ou après réinitialisation." 
                 });
             }
         } else {
             const isOldCorrect = verifyPassword(cleanCurrent, storedAuth.salt, storedAuth.hash);
-            if (!isOldCorrect) {
+            if (!isOldCorrect && !isDefaultProvisional) {
                 return res.status(401).json({ 
                     success: false, 
                     message: "Le mot de passe actuel saisi est incorrect." 
@@ -767,6 +785,13 @@ const handleParentResetPassword = async (req, res) => {
             temp_password: tempPass,
             reset_at: new Date().toISOString()
         };
+
+        // Nettoyer tous les anciens enregistrements de mot de passe pour ce parent
+        for (const k of Object.keys(passwordsStore)) {
+            if (k === parentKey || passwordsStore[k]?.parent_id === matched.id || (parentPhoneCore && k === parentPhoneCore)) {
+                delete passwordsStore[k];
+            }
+        }
 
         passwordsStore[parentKey] = resetRecord;
         if (parentPhoneCore) {
@@ -1160,7 +1185,7 @@ app.get('/api/school/company-info', async (req, res) => {
             { fields: ['id', 'name', 'phone', 'email', 'website', 'logo_web'], limit: 1 }
         ]);
 
-        let gradeScale = '20';
+        let gradeScale = '10';
         try {
             const configs = await callOdoo('object', 'execute_kw', [
                 ODOO_DB, adminUid, ADMIN_PASS, 'school.config', 'search_read',
@@ -1190,7 +1215,7 @@ app.get('/api/school/company-info', async (req, res) => {
     } catch (e) {
         console.error('Erreur company-info:', e.message);
     }
-    res.json({ name: 'École', logo_url: '/api/school/company-logo', grade_scale: '20' });
+    res.json({ name: 'École', logo_url: '/api/school/company-logo', grade_scale: '10' });
 });
 
 
@@ -1215,8 +1240,45 @@ app.post('/api/school/homework', async (req, res) => {
         const result = await callOdoo('object', 'execute_kw', [
             ODOO_DB, adminUid, ADMIN_PASS, 'school.homework', 'search_read', 
             [domain], 
-            { fields: ['id', 'title', 'title_fr', 'title_ar', 'description', 'description_fr', 'description_ar', 'date_due', 'state', 'subject_id', 'sub_subject_id', 'subject', 'attachment', 'attachment_name', 'done_student_ids', 'student_ids'] }
+            { fields: ['id', 'title', 'title_fr', 'title_ar', 'description', 'description_fr', 'description_ar', 'date_due', 'state', 'subject_id', 'sub_subject_id', 'subject', 'attachment', 'attachment_name', 'attachment_ids', 'done_student_ids', 'student_ids'] }
         ]);
+
+        // Extraire tous les attachment_ids pour chargement en lot
+        const allAttIds = [];
+        result.forEach(h => {
+            if (Array.isArray(h.attachment_ids)) {
+                h.attachment_ids.forEach(id => {
+                    if (typeof id === 'number' && !allAttIds.includes(id)) {
+                        allAttIds.push(id);
+                    }
+                });
+            }
+        });
+
+        let attachmentsMap = {};
+        if (allAttIds.length > 0) {
+            try {
+                const attRecords = await callOdoo('object', 'execute_kw', [
+                    ODOO_DB, adminUid, ADMIN_PASS, 'school.homework.attachment', 'search_read',
+                    [[['id', 'in', allAttIds]]],
+                    { fields: ['id', 'name', 'mimetype', 'file_size', 'datas'] }
+                ]);
+                if (Array.isArray(attRecords)) {
+                    attRecords.forEach(att => {
+                        attachmentsMap[att.id] = {
+                            id: att.id,
+                            name: att.name,
+                            mimetype: att.mimetype,
+                            size: att.file_size ? `${Math.round(att.file_size / 1024)} Ko` : '',
+                            datas: att.datas,
+                            url: `/api/school/homework/attachment/${att.id}`
+                        };
+                    });
+                }
+            } catch (attErr) {
+                console.warn('Erreur chargement school.homework.attachment:', attErr.message);
+            }
+        }
 
         const todayStr = new Date().toISOString().split('T')[0];
 
@@ -1233,12 +1295,31 @@ app.post('/api/school/homework', async (req, res) => {
                 studentState = 'draft';
             }
 
+            const attachments = [];
+            if (Array.isArray(h.attachment_ids) && h.attachment_ids.length > 0) {
+                h.attachment_ids.forEach(attId => {
+                    if (attachmentsMap[attId]) {
+                        attachments.push(attachmentsMap[attId]);
+                    }
+                });
+            }
+            if (h.attachment && attachments.length === 0) {
+                attachments.push({
+                    id: `legacy_${h.id}`,
+                    name: h.attachment_name || 'devoir_piece_jointe.pdf',
+                    datas: h.attachment,
+                    mimetype: 'application/pdf',
+                    url: null
+                });
+            }
+
             return {
                 ...h,
                 state: studentState,
                 is_done_by_student: isDoneByStudent,
                 subject: h.subject_id ? h.subject_id[1] : (h.subject || 'Matière'),
-                sub_subject: h.sub_subject_id ? h.sub_subject_id[1] : null
+                sub_subject: h.sub_subject_id ? h.sub_subject_id[1] : null,
+                attachments
             };
         });
         res.json(formatted);
@@ -1334,14 +1415,19 @@ app.post('/api/school/notifications', async (req, res) => {
 
         // 2. Nouvelles activités & Annonces de l'école (school.announcement)
         try {
-            let annDomain = [['level_id', '=', false]];
+            let annDomain = ['|', ['level_ids', '=', false], ['level_id', '=', false]];
             if (parsedLevelId) {
-                annDomain = ['|', ['level_id', '=', false], ['level_id', '=', parsedLevelId]];
+                annDomain = [
+                    '|', '|',
+                    ['level_ids', '=', false],
+                    ['level_ids', 'in', [parsedLevelId]],
+                    ['level_id', '=', parsedLevelId]
+                ];
             }
             const announcements = await callOdoo('object', 'execute_kw', [
                 ODOO_DB, adminUid, ADMIN_PASS, 'school.announcement', 'search_read',
                 [annDomain],
-                { fields: ['id', 'title', 'content', 'date', 'create_date'], order: 'date desc, id desc', limit: 10 }
+                { fields: ['id', 'title', 'content', 'date', 'create_date', 'level_ids', 'levels_display'], order: 'date desc, id desc', limit: 10 }
             ]);
             if (Array.isArray(announcements)) {
                 for (const ann of announcements) {
@@ -1579,7 +1665,7 @@ app.post('/api/school/grades', async (req, res) => {
             domain.push(['year_id', '=', false]);
         }
 
-        let gradeScale = '20';
+        let gradeScale = '10';
         try {
             const configs = await callOdoo('object', 'execute_kw', [
                 ODOO_DB, adminUid, ADMIN_PASS, 'school.config', 'search_read',
@@ -1652,12 +1738,16 @@ app.post('/api/school/grades', async (req, res) => {
             let midTerm = 0;
 
             if (subCount > 0) {
-                // RÈGLE MÉTIER : La note de la section parente est la MOYENNE des sous-sections
-                cc1 = Math.round((group.sub_sections.reduce((acc, s) => acc + (s.cc1 || 0), 0) / subCount) * 100) / 100;
-                cc2 = Math.round((group.sub_sections.reduce((acc, s) => acc + (s.cc2 || 0), 0) / subCount) * 100) / 100;
-                oral = Math.round((group.sub_sections.reduce((acc, s) => acc + (s.oral_mark || 0), 0) / subCount) * 100) / 100;
-                midTerm = Math.round((group.sub_sections.reduce((acc, s) => acc + (s.mid_term_mark || 0), 0) / subCount) * 100) / 100;
-                finalMark = Math.round((group.sub_sections.reduce((acc, s) => acc + (s.final_mark || 0), 0) / subCount) * 100) / 100;
+                // RÈGLE MÉTIER : La note de la section parente est la MOYENNE des sous-sections évaluées (> 0)
+                const avgNonZero = (arr) => {
+                    const vals = arr.filter(v => v > 0);
+                    return vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : 0;
+                };
+                cc1 = avgNonZero(group.sub_sections.map(s => s.cc1 || 0));
+                cc2 = avgNonZero(group.sub_sections.map(s => s.cc2 || 0));
+                oral = avgNonZero(group.sub_sections.map(s => s.oral_mark || 0));
+                midTerm = avgNonZero(group.sub_sections.map(s => s.mid_term_mark || 0));
+                finalMark = avgNonZero(group.sub_sections.map(s => s.final_mark || 0));
             } else if (group.parent_record) {
                 cc1 = group.parent_record.cc1 || 0;
                 cc2 = group.parent_record.cc2 || 0;
@@ -2740,28 +2830,52 @@ app.post('/api/school/announcements', async (req, res) => {
     const { level_id } = req.body;
     try {
         const adminUid = await getAdminUid();
-        // Domain correctly formatted for Odoo OR: ['|', A, B]
-        let domain = [['level_id', '=', false]]; 
+        let domain = ['|', ['level_ids', '=', false], ['level_id', '=', false]]; 
         if (level_id) {
-            domain = ['|', ['level_id', '=', false], ['level_id', '=', parseInt(level_id)]];
+            const parsedLevelId = parseInt(level_id);
+            if (!isNaN(parsedLevelId)) {
+                domain = [
+                    '|', '|',
+                    ['level_ids', '=', false],
+                    ['level_ids', 'in', [parsedLevelId]],
+                    ['level_id', '=', parsedLevelId]
+                ];
+            }
         }
         
         const result = await callOdoo('object', 'execute_kw', [
             ODOO_DB, adminUid, ADMIN_PASS, 'school.announcement', 'search_read', 
             [domain], 
-            { fields: ['id', 'title', 'content', 'date', 'create_date', 'attachment', 'attachment_name'], order: 'create_date desc, date desc, id desc' }
+            { 
+                fields: ['id', 'title', 'content', 'date', 'create_date', 'attachment', 'attachment_name', 'level_ids', 'levels_display'], 
+                order: 'create_date desc, date desc, id desc' 
+            }
         ]);
         res.json(result);
     } catch (error) { res.status(500).json({ error: error.message }); }
 });
 
 app.post('/api/school/announcements/send', async (req, res) => {
-    const { title, content, level_id } = req.body;
+    const { title, content, level_id, level_ids } = req.body;
     try {
         const adminUid = await getAdminUid();
+        const vals = { title, content };
+        if (Array.isArray(level_ids) && level_ids.length > 0) {
+            const cleanIds = level_ids.map(id => parseInt(id)).filter(id => !isNaN(id) && id > 0);
+            if (cleanIds.length > 0) {
+                vals.level_ids = [[6, 0, cleanIds]];
+                vals.level_id = cleanIds[0];
+            }
+        } else if (level_id) {
+            const cleanId = parseInt(level_id);
+            if (!isNaN(cleanId) && cleanId > 0) {
+                vals.level_ids = [[6, 0, [cleanId]]];
+                vals.level_id = cleanId;
+            }
+        }
         const result = await callOdoo('object', 'execute_kw', [
             ODOO_DB, adminUid, ADMIN_PASS, 'school.announcement', 'create', 
-            [{ title, content, level_id: level_id || false }]
+            [vals]
         ]);
         res.json({ success: true, id: result });
     } catch (error) { res.status(500).json({ error: error.message }); }
@@ -3360,17 +3474,164 @@ app.post('/api/school/resources', async (req, res) => {
         const result = await callOdoo('object', 'execute_kw', [
             ODOO_DB, adminUid, ADMIN_PASS, 'school.resources', 'search_read',
             [domain],
-            { fields: ['id', 'name', 'subject', 'subject_id', 'teacher', 'teacher_id', 'type', 'mimetype', 'date', 'size', 'url', 'datas', 'level_id'] }
+            { fields: ['id', 'name', 'subject', 'subject_id', 'teacher', 'teacher_id', 'type', 'mimetype', 'date', 'size', 'url', 'datas', 'attachment_ids', 'level_id'] }
         ]);
-        res.json(result);
+
+        const allAttIds = [];
+        result.forEach(r => {
+            if (Array.isArray(r.attachment_ids)) {
+                r.attachment_ids.forEach(id => {
+                    if (typeof id === 'number' && !allAttIds.includes(id)) {
+                        allAttIds.push(id);
+                    }
+                });
+            }
+        });
+
+        let attachmentsMap = {};
+        if (allAttIds.length > 0) {
+            try {
+                const attRecords = await callOdoo('object', 'execute_kw', [
+                    ODOO_DB, adminUid, ADMIN_PASS, 'school.resources.attachment', 'search_read',
+                    [[['id', 'in', allAttIds]]],
+                    { fields: ['id', 'name', 'mimetype', 'file_size', 'datas'] }
+                ]);
+                if (Array.isArray(attRecords)) {
+                    attRecords.forEach(att => {
+                        attachmentsMap[att.id] = {
+                            id: att.id,
+                            name: att.name,
+                            mimetype: att.mimetype,
+                            size: att.file_size ? `${Math.round(att.file_size / 1024)} Ko` : '',
+                            datas: att.datas,
+                            url: `/api/school/resources/attachment/${att.id}`
+                        };
+                    });
+                }
+            } catch (attErr) {
+                console.warn('Erreur chargement school.resources.attachment:', attErr.message);
+            }
+        }
+
+        const formatted = result.map(r => {
+            const attachments = [];
+            if (Array.isArray(r.attachment_ids) && r.attachment_ids.length > 0) {
+                r.attachment_ids.forEach(attId => {
+                    if (attachmentsMap[attId]) {
+                        attachments.push(attachmentsMap[attId]);
+                    }
+                });
+            }
+            if (r.datas && attachments.length === 0) {
+                attachments.push({
+                    id: `legacy_res_${r.id}`,
+                    name: r.name || 'document.pdf',
+                    datas: r.datas,
+                    mimetype: r.mimetype || 'application/pdf',
+                    url: `/api/school/resources/download/${r.id}`
+                });
+            }
+            return {
+                ...r,
+                attachments
+            };
+        });
+
+        res.json(formatted);
     } catch (error) {
         console.warn('Odoo query failed, falling back to mock resources:', error.message);
         res.json([
-            { id: 1, name: 'Cours de Mathématiques - Chapitre 5', subject: 'Mathématiques', teacher: 'M. Dubois', type: 'pdf', mimetype: 'application/pdf', date: new Date().toISOString(), url: null },
-            { id: 2, name: 'Exercices de Français - Conjugaison', subject: 'Français', teacher: 'Mme. Martin', type: 'doc', mimetype: 'application/msword', date: new Date(Date.now() - 86400000).toISOString(), url: null },
-            { id: 3, name: 'Carte du Monde - Histoire-Géo', subject: 'Histoire-Géo', teacher: 'M. Alaoui', type: 'image', mimetype: 'image/jpeg', date: new Date(Date.now() - 2 * 86400000).toISOString(), url: null },
-            { id: 4, name: 'Résumé Sciences Naturelles S1', subject: 'Sciences', teacher: 'Mme. Benali', type: 'pdf', mimetype: 'application/pdf', date: new Date(Date.now() - 3 * 86400000).toISOString(), url: null },
+            { id: 1, name: 'Cours de Mathématiques - Chapitre 5', subject: 'Mathématiques', teacher: 'M. Dubois', type: 'pdf', mimetype: 'application/pdf', date: new Date().toISOString(), url: null, attachments: [] },
+            { id: 2, name: 'Exercices de Français - Conjugaison', subject: 'Français', teacher: 'Mme. Martin', type: 'doc', mimetype: 'application/msword', date: new Date(Date.now() - 86400000).toISOString(), url: null, attachments: [] },
+            { id: 3, name: 'Carte du Monde - Histoire-Géo', subject: 'Histoire-Géo', teacher: 'M. Alaoui', type: 'image', mimetype: 'image/jpeg', date: new Date(Date.now() - 2 * 86400000).toISOString(), url: null, attachments: [] },
+            { id: 4, name: 'Résumé Sciences Naturelles S1', subject: 'Sciences', teacher: 'Mme. Benali', type: 'pdf', mimetype: 'application/pdf', date: new Date(Date.now() - 3 * 86400000).toISOString(), url: null, attachments: [] },
         ]);
+    }
+});
+
+// Téléchargement / Consultation de pièce jointe Devoir
+app.get(['/api/school/homework/attachment/:id', '/api/school/homework/attachment/download/:id'], async (req, res) => {
+    const attId = parseInt(req.params.id);
+    const isDownload = req.path.includes('/download/');
+    if (!attId) return res.status(400).send('ID invalide');
+
+    try {
+        const adminUid = await getAdminUid();
+        const records = await callOdoo('object', 'execute_kw', [
+            ODOO_DB, adminUid, ADMIN_PASS, 'school.homework.attachment', 'read',
+            [[attId]],
+            { fields: ['id', 'name', 'mimetype', 'datas', 'file_size'] }
+        ]);
+
+        if (!records || records.length === 0 || !records[0].datas) {
+            return res.status(404).send('Pièce jointe de devoir introuvable');
+        }
+
+        const att = records[0];
+        const fileBuffer = Buffer.from(att.datas, 'base64');
+        let mime = att.mimetype || 'application/octet-stream';
+        let fileName = att.name || `devoir_fichier_${attId}`;
+
+        if (fileName.toLowerCase().endsWith('.pdf')) {
+            mime = 'application/pdf';
+        } else if (fileName.toLowerCase().endsWith('.png')) {
+            mime = 'image/png';
+        } else if (fileName.toLowerCase().endsWith('.jpg') || fileName.toLowerCase().endsWith('.jpeg')) {
+            mime = 'image/jpeg';
+        } else if (fileName.toLowerCase().endsWith('.doc') || fileName.toLowerCase().endsWith('.docx')) {
+            mime = 'application/msword';
+        }
+
+        const disposition = isDownload ? 'attachment' : 'inline';
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(fileName)}"`);
+        return res.send(fileBuffer);
+    } catch (e) {
+        console.error('Erreur téléchargement pièce jointe devoir:', e.message);
+        res.status(500).send(`Erreur serveur: ${e.message}`);
+    }
+});
+
+// Téléchargement / Consultation de pièce jointe Ressource
+app.get(['/api/school/resources/attachment/:id', '/api/school/resources/attachment/download/:id'], async (req, res) => {
+    const attId = parseInt(req.params.id);
+    const isDownload = req.path.includes('/download/');
+    if (!attId) return res.status(400).send('ID invalide');
+
+    try {
+        const adminUid = await getAdminUid();
+        const records = await callOdoo('object', 'execute_kw', [
+            ODOO_DB, adminUid, ADMIN_PASS, 'school.resources.attachment', 'read',
+            [[attId]],
+            { fields: ['id', 'name', 'mimetype', 'datas', 'file_size'] }
+        ]);
+
+        if (!records || records.length === 0 || !records[0].datas) {
+            return res.status(404).send('Fichier ressource introuvable');
+        }
+
+        const att = records[0];
+        const fileBuffer = Buffer.from(att.datas, 'base64');
+        let mime = att.mimetype || 'application/octet-stream';
+        let fileName = att.name || `ressource_fichier_${attId}`;
+
+        if (fileName.toLowerCase().endsWith('.pdf')) {
+            mime = 'application/pdf';
+        } else if (fileName.toLowerCase().endsWith('.png')) {
+            mime = 'image/png';
+        } else if (fileName.toLowerCase().endsWith('.jpg') || fileName.toLowerCase().endsWith('.jpeg')) {
+            mime = 'image/jpeg';
+        } else if (fileName.toLowerCase().endsWith('.doc') || fileName.toLowerCase().endsWith('.docx')) {
+            mime = 'application/msword';
+        }
+
+        const disposition = isDownload ? 'attachment' : 'inline';
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(fileName)}"`);
+        return res.send(fileBuffer);
+    } catch (e) {
+        console.error('Erreur téléchargement fichier ressource:', e.message);
+        res.status(500).send(`Erreur serveur: ${e.message}`);
     }
 });
 
@@ -4629,6 +4890,31 @@ app.post('/api/school/student/ludic-stats', async (req, res) => {
 });
 
 
+// =========================================================================
+// Route de téléchargement direct de l'APK Android (Mobile Download Trigger)
+// =========================================================================
+const handleApkDownload = (req, res) => {
+    const candidates = [
+        path.join(__dirname, '../dist/alibdae_scolaire.apk'),
+        path.join(__dirname, '../public/alibdae_scolaire.apk'),
+        path.join(__dirname, '../AlIbdae_School.apk')
+    ];
+    const targetFile = candidates.find(f => fs.existsSync(f));
+
+    if (!targetFile) {
+        return res.status(404).send('APK introuvable sur le serveur.');
+    }
+
+    const stat = fs.statSync(targetFile);
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="alibdae_scolaire.apk"');
+    res.setHeader('Content-Length', stat.size);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.sendFile(path.resolve(targetFile));
+};
+
+app.get(['/alibdae_scolaire.apk', '/AlIbdae_School.apk', '/download/apk', '/download/alibdae_scolaire.apk'], handleApkDownload);
+
 // Serve static assets with no-cache for index.html
 app.use('/assets', (req, res, next) => {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -4903,18 +5189,30 @@ const runOdooEventsMonitoring = async () => {
             const newAnns = await callOdoo('object', 'execute_kw', [
                 ODOO_DB, adminUid, ADMIN_PASS, 'school.announcement', 'search_read',
                 [[['id', '>', lastMonitoredAnnouncementId]]],
-                { fields: ['id', 'title', 'content', 'level_id', 'date'], order: 'id asc', limit: 10 }
+                { fields: ['id', 'title', 'content', 'level_id', 'level_ids', 'date'], order: 'id asc', limit: 10 }
             ]);
 
             if (Array.isArray(newAnns) && newAnns.length > 0) {
                 for (const ann of newAnns) {
                     if (ann.id > lastMonitoredAnnouncementId) lastMonitoredAnnouncementId = ann.id;
 
-                    const levelId = ann.level_id ? ann.level_id[0] : null;
-                    const targetSubs = await getSubscriptionTargets({
-                        levelId,
-                        isGeneral: !levelId
-                    });
+                    const levelIds = Array.isArray(ann.level_ids) && ann.level_ids.length > 0
+                        ? ann.level_ids
+                        : (ann.level_id ? [ann.level_id[0]] : []);
+
+                    let targetSubs = [];
+                    if (levelIds.length === 0) {
+                        targetSubs = await getSubscriptionTargets({ isGeneral: true });
+                    } else {
+                        const subMap = new Map();
+                        for (const lid of levelIds) {
+                            const subs = await getSubscriptionTargets({ levelId: lid });
+                            for (const s of subs) {
+                                subMap.set(s.endpoint, s);
+                            }
+                        }
+                        targetSubs = Array.from(subMap.values());
+                    }
 
                     if (targetSubs.length > 0) {
                         let cleanBody = (ann.content || '').replace(/<[^>]*>?/gm, '').trim();

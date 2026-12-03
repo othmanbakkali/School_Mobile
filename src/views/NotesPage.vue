@@ -398,7 +398,7 @@ const notes = ref<any[]>([]);
 const loading = ref(true);
 const selectedSemester = ref('S1');
 const expandedSubjects = ref<Set<string | number>>(new Set());
-const gradeScale = ref('20');
+const gradeScale = ref('10');
 
 // Discipline & Bonus State
 const bonuses = ref<any[]>([]);
