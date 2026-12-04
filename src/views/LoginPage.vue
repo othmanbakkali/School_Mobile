@@ -92,8 +92,9 @@
 
       <!-- Modal de Première Connexion / Réinitialisation : Changement Obligatoire du Mot de Passe -->
       <ion-modal :is-open="showFirstLoginModal" :backdrop-dismiss="false" @didDismiss="showFirstLoginModal = false" class="first-login-modal">
-        <div class="first-login-modal-wrapper">
-          <div class="modal-card glass-modal">
+        <ion-content class="first-login-modal-content" :scroll-y="true">
+          <div class="first-login-modal-wrapper">
+            <div class="modal-card glass-modal">
             <div class="shield-badge">
               <ion-icon :icon="shieldCheckmarkOutline"></ion-icon>
             </div>
@@ -186,7 +187,8 @@
               </ion-button>
             </div>
           </div>
-        </div>
+          </div>
+        </ion-content>
       </ion-modal>
 
     </ion-content>
@@ -656,23 +658,34 @@ const cancelFirstLogin = () => {
 
 /* Modal Première Connexion */
 .first-login-modal {
-  --background: rgba(15, 23, 42, 0.7);
+  --width: 100%;
+  --height: 100%;
+  --background: rgba(15, 23, 42, 0.72);
   --backdrop-opacity: 0.7;
+}
+
+.first-login-modal-content {
+  --background: transparent;
+  --overflow: auto;
 }
 
 .first-login-modal-wrapper {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   min-height: 100%;
-  padding: 16px;
+  width: 100%;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(40px, calc(env(safe-area-inset-bottom) + 28px));
+  box-sizing: border-box;
   background: rgba(15, 23, 42, 0.65);
   backdrop-filter: blur(8px);
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-card {
   width: 100%;
   max-width: 440px;
+  margin: auto 0;
   background: white;
   border-radius: 28px;
   padding: 28px 24px;
@@ -683,6 +696,57 @@ const cancelFirstLogin = () => {
   text-align: center;
   border: 1px solid rgba(255, 255, 255, 0.8);
   animation: modalScaleUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (max-height: 740px), (max-width: 420px) {
+  .first-login-modal-wrapper {
+    padding: max(14px, env(safe-area-inset-top)) 12px max(44px, calc(env(safe-area-inset-bottom) + 32px));
+  }
+
+  .modal-card {
+    border-radius: 22px;
+    padding: 20px 16px;
+  }
+
+  .shield-badge {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    font-size: 1.65rem;
+    margin-bottom: 10px;
+  }
+
+  .modal-title {
+    font-size: 1.28rem;
+    margin-bottom: 6px;
+  }
+
+  .modal-intro {
+    font-size: 0.82rem;
+    line-height: 1.42;
+    margin-bottom: 12px;
+  }
+
+  .initial-pass-info {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+    margin-bottom: 14px;
+  }
+
+  .modal-inputs {
+    gap: 10px;
+  }
+
+  .security-rules {
+    padding: 10px 12px;
+    gap: 5px;
+  }
+
+  .save-first-pass-btn {
+    height: 46px;
+    font-size: 0.92rem;
+    margin-top: 4px;
+  }
 }
 
 @keyframes modalScaleUp {
